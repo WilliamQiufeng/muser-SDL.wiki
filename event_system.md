@@ -1,6 +1,6 @@
 # Muser SDL Event System
 
-> A design is needed for the future event system, so this document was made for the plan.
+> A design is needed for the future event system, so this document was made to specify it in early stage.
 
 - [Muser SDL Event System](#muser-sdl-event-system)
   - [Basics](#basics)
@@ -22,11 +22,12 @@ As planned, the system is **asynchronous**, and should be separated into `3` thr
 
 ### Structure
 
-+ **Key input thread**: receives key input
 + **Game events thread**: triggers inserted by gameplay
 + **Main controller thread**: controls the above two threads
 
-**Workflow**: The **main controller thread** first got called up and wakes the **key input thread**. After the key inputs were read the **main controller thread** will wake **game events thread** and the key inputs are to be stored and passed to **game events thread** as a parameter.
+**Workflow**: The **main controller thread** first got called up. After the key inputs were read the **main controller thread** will wake **game events thread** and the key inputs are to be stored and passed to **game events thread** as a parameter.
+
+> NOTE: Referenced from [here](https://wiki.libsdl.org/CategoryThread): "*You should not expect to be able to create a window, render, or receive events on any thread other than the main one.*". Hence, the original idea that made an additional **key input thread** was removed.
 
 **Unconfirmed**: It is unsure that the game's `update` and `draw` functions should be included in the event system. They should be in *main controller thread* if confirmed to be included.
 
@@ -55,26 +56,20 @@ enum class EventType {
 ```c++
 /**
  * @brief The base event class
- * @tparam ec EventClass
- * @tparam et EventType
- * @tparam ret_type return type of call function
- * @tparam ...args_types arg types of call function
  */
-template <EventClass ec, EventType et, typename ret_type, typename ...args_types>
+
 class Event {
     // Data that might be used by derived event classes
     void* data = nullptr;
     /**
      * @brief the function to be called by the event system.
+    * @tparam ret_type return type of call function
+    * @tparam ...args_types arg types of call function
      * @param args arguments to be passed in
      * @returns ret_type result to be passed back to the event system
      */
-    virtual ret_type Call(args_types&&... args) {
-        // It is not supposed to be called here, 
-        // but in case this function wasn't
-        // overriden, we should throw an error here.
-        throw std::runtime_error("Unoverridden event call");
-    };
+    template <typename ret_type, typename ...args_types>
+    virtual ret_type Call(args_types&&... args);
 public:
     // Class of the event
     static constexpr EventClass kEventClass = ec;
@@ -85,8 +80,9 @@ public:
 
 **Events** should be defined as a derived class from class **Event**. For example we are defining the event to read user input keys:  
 ```c++
-class KeyEvent : Event<EventClass::kKeyInput, EventClass::kGetKeysPressed, std::vector<SDL_Keycode> > {
+class KeyEvent : Event {
     // In this case, we don't need void* data, so we shouldn't redeclare / redefine it.
+    template <>
     std::vector<SDL_Keycode> Call() override {
         std::vector<SDL_Keycode> ret;
         while (SDL_PollEvent(&e)) {
